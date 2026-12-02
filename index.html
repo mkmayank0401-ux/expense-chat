@@ -54,7 +54,7 @@
   </div>
   <div class="chat-box" id="chatBox"></div>
   <form class="input-bar" id="chatForm">
-    <input type="text" id="msgInput" placeholder="Type e.g. momos 50..." autocomplete="off" required />
+    <input type="text" id="msgInput" placeholder="e.g. momos 50 or yesterday chai 20..." autocomplete="off" required />
     <button type="submit" class="send-btn" id="sendBtn">➤</button>
   </form>
   <script>
@@ -67,6 +67,9 @@
     let knownCategories = ["Food", "Travel", "Groceries", "Shopping", "Bills", "Entertainment", "Health", "Other"];
 
     function nowTime() { return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+    function formatYMD(d) {
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
     function scrollToBottom() { chatBox.scrollTop = chatBox.scrollHeight; }
     function addBubble(sender, htmlContent, timeStr = nowTime()) {
       const div = document.createElement("div");
@@ -79,14 +82,50 @@
     function updateMonthHeader(amount) {
       if (typeof amount === "number") monthTotalText.textContent = `This Month: ₹${amount.toLocaleString('en-IN')}`;
     }
-    function parseExpense(text) {
-      const trimmed = text.trim();
-      const endMatch = trimmed.match(/^(.+?)\s+(\d+(?:\.\d+)?)$/);
-      if (endMatch) return { item: endMatch[1].trim(), amount: parseFloat(endMatch[2]) };
-      const startMatch = trimmed.match(/^(\d+(?:\.\d+)?)\s+(.+)$/);
-      if (startMatch) return { item: startMatch[2].trim(), amount: parseFloat(startMatch[1]) };
+
+    // Extract optional date ("yesterday", "2 days ago", "2026-11-28", "28/11", "28 Nov") + item + amount
+    function parseExpense(rawText) {
+      let text = rawText.trim();
+      let customDate = null;
+      const now = new Date();
+
+      if (/\byesterday\b/i.test(text)) {
+        const d = new Date(now); d.setDate(d.getDate() - 1);
+        customDate = formatYMD(d);
+        text = text.replace(/\byesterday\b/i, '').trim();
+      } else if (/\b(\d+)\s+days?\s+ago\b/i.test(text)) {
+        const m = text.match(/\b(\d+)\s+days?\s+ago\b/i);
+        const d = new Date(now); d.setDate(d.getDate() - parseInt(m[1], 10));
+        customDate = formatYMD(d);
+        text = text.replace(m[0], '').trim();
+      } else if (/\b(\d{4}-\d{2}-\d{2})\b/.test(text)) {
+        const m = text.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+        customDate = m[1];
+        text = text.replace(m[0], '').trim();
+      } else if (/\b(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?\b/.test(text)) {
+        const m = text.match(/\b(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?\b/);
+        const day = parseInt(m[1], 10);
+        const month = parseInt(m[2], 10) - 1;
+        let year = m[3] ? parseInt(m[3], 10) : now.getFullYear();
+        if (year < 100) year += 2000;
+        customDate = formatYMD(new Date(year, month, day));
+        text = text.replace(m[0], '').trim();
+      } else if (/\b(\d{1,2})\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i.test(text)) {
+        const m = text.match(/\b(\d{1,2})\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i);
+        const months = { jan:0, feb:1, mar:2, apr:3, may:4, jun:5, jul:6, aug:7, sep:8, oct:9, nov:10, dec:11 };
+        const d = new Date(now.getFullYear(), months[m[2].toLowerCase().slice(0,3)], parseInt(m[1], 10));
+        customDate = formatYMD(d);
+        text = text.replace(m[0], '').trim();
+      }
+
+      text = text.replace(/\s+/g, ' ').trim();
+      const endMatch = text.match(/^(.+?)\s+(\d+(?:\.\d+)?)$/);
+      if (endMatch) return { item: endMatch[1].trim(), amount: parseFloat(endMatch[2]), date: customDate };
+      const startMatch = text.match(/^(\d+(?:\.\d+)?)\s+(.+)$/);
+      if (startMatch) return { item: startMatch[2].trim(), amount: parseFloat(startMatch[1]), date: customDate };
       return null;
     }
+
     async function callApi(payload) {
       const res = await fetch(API_URL, { method: "POST", body: JSON.stringify(payload) });
       return await res.json();
@@ -100,9 +139,10 @@
       editBtn.onclick = () => openEditCard(entry);
       meta.prepend(editBtn);
     }
-    function openCategorySelector(item, amount, categories) {
+    function openCategorySelector(item, amount, date, categories) {
       knownCategories = categories;
-      const bubble = addBubble("bot", `New item detected: <strong>${item} (₹${amount})</strong>.<br/>Select an existing category or add a new one:<div class="card-box"><select class="cat-select">${categories.map(c => `<option value="${c}">${c}</option>`).join("")}<option value="__NEW__">+ Create New Category...</option></select><input type="text" class="card-input new-cat-input hidden" placeholder="Enter new category name" /><button class="btn-primary save-cat-btn">Save & Log</button></div>`);
+      const dateNote = date ? ` on <b>${date}</b>` : "";
+      const bubble = addBubble("bot", `New item detected: <strong>${item} (₹${amount})</strong>${dateNote}.<br/>Select a category:<div class="card-box"><select class="cat-select">${categories.map(c => `<option value="${c}">${c}</option>`).join("")}<option value="__NEW__">+ Create New Category...</option></select><input type="text" class="card-input new-cat-input hidden" placeholder="Enter new category name" /><button class="btn-primary save-cat-btn">Save & Log</button></div>`);
       const select = bubble.querySelector(".cat-select");
       const newInput = bubble.querySelector(".new-cat-input");
       const saveBtn = bubble.querySelector(".save-cat-btn");
@@ -110,12 +150,12 @@
         newInput.classList.toggle("hidden", select.value !== "__NEW__");
         if (select.value === "__NEW__") newInput.focus();
       };
-      saveBtn.onclick = async () => {
+            saveBtn.onclick = async () => {
         const chosen = select.value === "__NEW__" ? newInput.value.trim() : select.value;
         if (!chosen) return alert("Please enter a category name.");
         saveBtn.disabled = true;
         saveBtn.textContent = "Saving...";
-        const res = await callApi({ action: "confirm_category", item, amount, category: chosen });
+        const res = await callApi({ action: "confirm_category", item, amount, date, category: chosen });
         bubble.remove();
         if (res.categories) knownCategories = res.categories;
         updateMonthHeader(res.monthTotal);
@@ -123,20 +163,21 @@
       };
     }
     function openEditCard(entry) {
-      const bubble = addBubble("bot", `<strong>Edit Entry (${entry.id})</strong><div class="card-box"><input type="text" class="card-input edit-item" value="${entry.item}" placeholder="Item name" /><input type="number" class="card-input edit-amt" value="${entry.amount}" placeholder="Amount" /><select class="edit-cat">${knownCategories.map(c => `<option value="${c}" ${c === entry.category ? "selected" : ""}>${c}</option>`).join("")}<option value="__NEW__">+ Create New Category...</option></select><input type="text" class="card-input edit-new-cat hidden" placeholder="New category name" /><label class="checkbox-row"><input type="checkbox" class="edit-mem" checked /> Remember category for future "${entry.item}"</label><div class="btn-row"><button class="btn-primary update-btn">Update</button><button class="btn-danger del-btn">Delete</button></div></div>`);
+      const bubble = addBubble("bot", `<strong>Edit Entry (${entry.id})</strong><div class="card-box"><input type="date" class="card-input edit-date" value="${entry.date}" /><input type="text" class="card-input edit-item" value="${entry.item}" placeholder="Item name" /><input type="number" class="card-input edit-amt" value="${entry.amount}" placeholder="Amount" /><select class="edit-cat">${knownCategories.map(c => `<option value="${c}" ${c === entry.category ? "selected" : ""}>${c}</option>`).join("")}<option value="__NEW__">+ Create New Category...</option></select><input type="text" class="card-input edit-new-cat hidden" placeholder="New category name" /><label class="checkbox-row"><input type="checkbox" class="edit-mem" checked /> Remember category for future "${entry.item}"</label><div class="btn-row"><button class="btn-primary update-btn">Update</button><button class="btn-danger del-btn">Delete</button></div></div>`);
       const sel = bubble.querySelector(".edit-cat");
       const newCat = bubble.querySelector(".edit-new-cat");
       sel.onchange = () => newCat.classList.toggle("hidden", sel.value !== "__NEW__");
       bubble.querySelector(".update-btn").onclick = async (e) => {
         const btn = e.target;
+        const date = bubble.querySelector(".edit-date").value;
         const item = bubble.querySelector(".edit-item").value.trim();
         const amount = parseFloat(bubble.querySelector(".edit-amt").value);
         const category = sel.value === "__NEW__" ? newCat.value.trim() : sel.value;
         const updateMemory = bubble.querySelector(".edit-mem").checked;
-        if (!item || isNaN(amount) || !category) return alert("Please fill all fields.");
+        if (!date || !item || isNaN(amount) || !category) return alert("Please fill all fields.");
         btn.disabled = true;
         btn.textContent = "Updating...";
-                const res = await callApi({ action: "edit_entry", id: entry.id, item, amount, category, updateMemory });
+        const res = await callApi({ action: "edit_entry", id: entry.id, date, item, amount, category, updateMemory });
         bubble.remove();
         if (res.status === "updated") {
           if (res.categories) knownCategories = res.categories;
@@ -185,18 +226,18 @@
       if (text.toLowerCase() === "/report" || text.toLowerCase() === "/history") return triggerCommand(text.toLowerCase());
       addBubble("user", text);
       const parsed = parseExpense(text);
-      if (!parsed) return addBubble("bot", "⚠️ Couldn't read amount. Try typing like <b>momos 50</b> or <b>50 momos</b>.");
+      if (!parsed) return addBubble("bot", "⚠️ Couldn't read amount. Try typing like <b>momos 50</b> or <b>yesterday chai 20</b>.");
       sendBtn.disabled = true;
       const loading = addBubble("bot", "⏳ Checking...");
       try {
-        const res = await callApi({ action: "process_entry", item: parsed.item, amount: parsed.amount });
+        const res = await callApi({ action: "process_entry", item: parsed.item, amount: parsed.amount, date: parsed.date });
         loading.remove();
         if (res.categories) knownCategories = res.categories;
         if (res.status === "logged") {
           updateMonthHeader(res.monthTotal);
           renderLoggedEntry(res.entry);
         } else if (res.status === "need_category") {
-          openCategorySelector(res.item, res.amount, res.categories);
+          openCategorySelector(res.item, res.amount, res.date, res.categories);
         }
       } catch (err) {
         loading.remove();
@@ -205,10 +246,9 @@
         sendBtn.disabled = false;
       }
     };
-    addBubble("bot", "👋 Ready! Type an expense like <b>momos 50</b>, or tap <b>Report</b> / <b>History</b> above.");
+    addBubble("bot", "👋 Ready! Type <b>momos 50</b> or <b>yesterday chai 20</b>, or tap <b>Report</b> / <b>History</b> above.");
     callApi({ action: "get_report" }).then(res => updateMonthHeader(res.monthTotal)).catch(() => {});
     if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js'); }
   </script>
 </body>
 </html>
-
