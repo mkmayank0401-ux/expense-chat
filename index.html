@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#075e54" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="manifest.json" />
+  <title>Expense Chat</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    body { background-color: #efeae2; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+    .header { background: #075e54; color: white; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 1px 3px rgba(0,0,0,0.2); z-index: 10; }
+    .header-left { display: flex; align-items: center; gap: 10px; }
+    .avatar { width: 38px; height: 38px; border-radius: 50%; background: #25d366; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 18px; }
+    .title-area h1 { font-size: 16px; font-weight: 600; }
+    .title-area p { font-size: 12px; color: #d9fdd3; }
+    .header-actions { display: flex; gap: 8px; }
+    .icon-btn { background: rgba(255,255,255,0.15); border: none; color: white; padding: 6px 10px; border-radius: 16px; font-size: 12px; cursor: pointer; font-weight: 500; }
+    .icon-btn:active { background: rgba(255,255,255,0.3); }
+    .chat-box { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; background-image: radial-gradient(#d1ccc0 1px, transparent 1px); background-size: 18px 18px; }
+    .msg { max-width: 82%; padding: 8px 12px; border-radius: 10px; font-size: 14.5px; line-height: 1.4; position: relative; box-shadow: 0 1px 1px rgba(0,0,0,0.12); word-wrap: break-word; }
+    .msg.user { align-self: flex-end; background: #d9fdd3; border-top-right-radius: 0; }
+    .msg.bot { align-self: flex-start; background: #ffffff; border-top-left-radius: 0; }
+    .meta { display: flex; justify-content: flex-end; align-items: center; gap: 6px; font-size: 10.5px; color: #667781; margin-top: 4px; }
+    .edit-link { color: #027eb5; font-weight: 600; cursor: pointer; text-decoration: underline; background: none; border: none; font-size: 11px; padding: 0; }
+    .card-box { margin-top: 8px; padding-top: 8px; border-top: 1px solid #eee; display: flex; flex-direction: column; gap: 8px; }
+    select, .card-input { width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 6px; font-size: 14px; background: #fafafa; }
+    .btn-row { display: flex; gap: 6px; }
+    .btn-primary { flex: 1; background: #00a884; color: white; border: none; padding: 8px; border-radius: 6px; font-weight: 600; cursor: pointer; }
+    .btn-danger { background: #ef4444; color: white; border: none; padding: 8px 12px; border-radius: 6px; font-weight: 600; cursor: pointer; }
+    .checkbox-row { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #444; }
+    .input-bar { background: #f0f2f5; padding: 8px 10px; display: flex; gap: 8px; align-items: center; }
+    .input-bar input { flex: 1; padding: 11px 15px; border: none; border-radius: 24px; font-size: 15px; outline: none; background: white; }
+    .send-btn { width: 44px; height: 44px; border-radius: 50%; background: #00a884; color: white; border: none; font-size: 18px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+    .send-btn:disabled { background: #9ca3af; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="header-left">
+      <div class="avatar">₹</div>
+      <div class="title-area">
+        <h1>Expense Tracker</h1>
+        <p id="monthTotalText">This Month: ₹0</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button class="icon-btn" onclick="triggerCommand('/history')">History</button>
+      <button class="icon-btn" onclick="triggerCommand('/report')">Report</button>
+    </div>
+  </div>
+  <div class="chat-box" id="chatBox"></div>
+  <form class="input-bar" id="chatForm">
+    <input type="text" id="msgInput" placeholder="Type e.g. momos 50..." autocomplete="off" required />
+    <button type="submit" class="send-btn" id="sendBtn">➤</button>
+  </form>
+  <script>
+    const API_URL = "https://script.google.com/macros/s/AKfycby13G4zihU8QQj7QfbbO19NypepmjQdxnMesl-Iar2aCPjD3xdfFSrYRWFs3Lsjgu-A/exec";
+    const chatBox = document.getElementById("chatBox");
+    const chatForm = document.getElementById("chatForm");
+    const msgInput = document.getElementById("msgInput");
+    const sendBtn = document.getElementById("sendBtn");
+    const monthTotalText = document.getElementById("monthTotalText");
+    let knownCategories = ["Food", "Travel", "Groceries", "Shopping", "Bills", "Entertainment", "Health", "Other"];
+
+    function nowTime() { return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+    function scrollToBottom() { chatBox.scrollTop = chatBox.scrollHeight; }
+    function addBubble(sender, htmlContent, timeStr = nowTime()) {
+      const div = document.createElement("div");
+      div.className = `msg ${sender}`;
+      div.innerHTML = `<div>${htmlContent}</div><div class="meta"><span>${timeStr}</span></div>`;
+      chatBox.appendChild(div);
+      scrollToBottom();
+      return div;
+    }
+    function updateMonthHeader(amount) {
+      if (typeof amount === "number") monthTotalText.textContent = `This Month: ₹${amount.toLocaleString('en-IN')}`;
+    }
+    function parseExpense(text) {
+      const trimmed = text.trim();
+      const endMatch = trimmed.match(/^(.+?)\s+(\d+(?:\.\d+)?)$/);
+      if (endMatch) return { item: endMatch[1].trim(), amount: parseFloat(endMatch[2]) };
+      const startMatch = trimmed.match(/^(\d+(?:\.\d+)?)\s+(.+)$/);
+      if (startMatch) return { item: startMatch[2].trim(), amount: parseFloat(startMatch[1]) };
+      return null;
+    }
+    async function callApi(payload) {
+      const res = await fetch(API_URL, { method: "POST", body: JSON.stringify(payload) });
+      return await res.json();
+    }
+    function renderLoggedEntry(entry, prefix = "✅ Logged") {
+      const bubble = addBubble("bot", `<strong>${prefix}:</strong> ${entry.item} — <strong>₹${entry.amount}</strong><br/><span style="color:#555;font-size:13px;">Category: <b>${entry.category}</b> • ${entry.date}</span>`);
+      const meta = bubble.querySelector(".meta");
+      const editBtn = document.createElement("button");
+      editBtn.className = "edit-link";
+      editBtn.textContent = "Edit";
+      editBtn.onclick = () => openEditCard(entry);
+      meta.prepend(editBtn);
+    }
+    function openCategorySelector(item, amount, categories) {
+      knownCategories = categories;
+      const bubble = addBubble("bot", `New item detected: <strong>${item} (₹${amount})</strong>.<br/>Select an existing category or add a new one:<div class="card-box"><select class="cat-select">${categories.map(c => `<option value="${c}">${c}</option>`).join("")}<option value="__NEW__">+ Create New Category...</option></select><input type="text" class="card-input new-cat-input hidden" placeholder="Enter new category name" /><button class="btn-primary save-cat-btn">Save & Log</button></div>`);
+      const select = bubble.querySelector(".cat-select");
+      const newInput = bubble.querySelector(".new-cat-input");
+      const saveBtn = bubble.querySelector(".save-cat-btn");
+      select.onchange = () => {
+        newInput.classList.toggle("hidden", select.value !== "__NEW__");
+        if (select.value === "__NEW__") newInput.focus();
+      };
+      saveBtn.onclick = async () => {
+        const chosen = select.value === "__NEW__" ? newInput.value.trim() : select.value;
+        if (!chosen) return alert("Please enter a category name.");
+        saveBtn.disabled = true;
+        saveBtn.textContent = "Saving...";
+        const res = await callApi({ action: "confirm_category", item, amount, category: chosen });
+        bubble.remove();
+        if (res.categories) knownCategories = res.categories;
+        updateMonthHeader(res.monthTotal);
+        renderLoggedEntry(res.entry);
+      };
+    }
+    function openEditCard(entry) {
+      const bubble = addBubble("bot", `<strong>Edit Entry (${entry.id})</strong><div class="card-box"><input type="text" class="card-input edit-item" value="${entry.item}" placeholder="Item name" /><input type="number" class="card-input edit-amt" value="${entry.amount}" placeholder="Amount" /><select class="edit-cat">${knownCategories.map(c => `<option value="${c}" ${c === entry.category ? "selected" : ""}>${c}</option>`).join("")}<option value="__NEW__">+ Create New Category...</option></select><input type="text" class="card-input edit-new-cat hidden" placeholder="New category name" /><label class="checkbox-row"><input type="checkbox" class="edit-mem" checked /> Remember category for future "${entry.item}"</label><div class="btn-row"><button class="btn-primary update-btn">Update</button><button class="btn-danger del-btn">Delete</button></div></div>`);
+      const sel = bubble.querySelector(".edit-cat");
+      const newCat = bubble.querySelector(".edit-new-cat");
+      sel.onchange = () => newCat.classList.toggle("hidden", sel.value !== "__NEW__");
+      bubble.querySelector(".update-btn").onclick = async (e) => {
+        const btn = e.target;
+        const item = bubble.querySelector(".edit-item").value.trim();
+        const amount = parseFloat(bubble.querySelector(".edit-amt").value);
+        const category = sel.value === "__NEW__" ? newCat.value.trim() : sel.value;
+        const updateMemory = bubble.querySelector(".edit-mem").checked;
+        if (!item || isNaN(amount) || !category) return alert("Please fill all fields.");
+        btn.disabled = true;
+        btn.textContent = "Updating...";
+const res = await callApi({ action: "edit_entry", id: entry.id, item, amount, category, updateMemory });
+bubble.remove();
+if (res.status === "updated") {
+if (res.categories) knownCategories = res.categories;
+updateMonthHeader(res.monthTotal);
+renderLoggedEntry(res.entry, "✏️ Updated");
+}
+};
+bubble.querySelector(".del-btn").onclick = async (e) => {
+if (!confirm("Delete this entry permanently?")) return;
+e.target.disabled = true;
+const res = await callApi({ action: "delete_entry", id: entry.id });
+bubble.remove();
+if (res.status === "deleted") {
+updateMonthHeader(res.monthTotal);
+addBubble("bot", 🗑️ Deleted <strong>${entry.item} (₹${entry.amount})</strong>.);
+}
+};
+}
+async function triggerCommand(cmd) {
+addBubble("user", cmd);
+const loading = addBubble("bot", "⏳ Fetching...");
+if (cmd === "/report") {
+const res = await callApi({ action: "get_report" });
+loading.remove();
+updateMonthHeader(res.monthTotal);
+const lines = Object.entries(res.breakdown).sort((a, b) => b[1] - a[1]).map(([cat, amt]) => • <b>${cat}:</b> ₹${amt.toLocaleString('en-IN')}).join("");
+addBubble("bot", <strong>📊 Monthly Expense Report</strong><br/><br/>${lines || "No expenses logged this month yet."}<br/><br/><strong>Month Total:</strong> ₹${res.monthTotal.toLocaleString('en-IN')}<br/><span style="color:#666;font-size:12px;">All-Time Total: ₹${res.grandTotal.toLocaleString('en-IN')}</span>);
+} else if (cmd === "/history") {
+const res = await callApi({ action: "get_history" });
+loading.remove();
+if (res.categories) knownCategories = res.categories;
+updateMonthHeader(res.monthTotal);
+if (!res.items.length) {
+addBubble("bot", "No recent entries found.");
+} else {
+addBubble("bot", Showing your last ${res.items.length} entries (tap <b>Edit</b> on any item):);
+res.items.reverse().forEach(item => renderLoggedEntry(item, "🧾"));
+}
+}
+}
+chatForm.onsubmit = async (e) => {
+e.preventDefault();
+const text = msgInput.value.trim();
+if (!text) return;
+msgInput.value = "";
+if (text.toLowerCase() === "/report" || text.toLowerCase() === "/history") return triggerCommand(text.toLowerCase());
+addBubble("user", text);
+const parsed = parseExpense(text);
+if (!parsed) return addBubble("bot", "⚠️ Couldn't read amount. Try typing like momos 50 or 50 momos.");
+sendBtn.disabled = true;
+const loading = addBubble("bot", "⏳ Checking...");
+try {
+const res = await callApi({ action: "process_entry", item: parsed.item, amount: parsed.amount });
+loading.remove();
+if (res.categories) knownCategories = res.categories;
+if (res.status === "logged") {
+updateMonthHeader(res.monthTotal);
+renderLoggedEntry(res.entry);
+} else if (res.status === "need_category") {
+openCategorySelector(res.item, res.amount, res.categories);
+}
+} catch (err) {
+loading.remove();
+addBubble("bot", "❌ Connection error. Check your internet or Apps Script URL.");
+} finally {
+sendBtn.disabled = false;
+}
+};
+addBubble("bot", "👋 Ready! Type an expense like momos 50, or tap Report / History above.");
+callApi({ action: "get_report" }).then(res => updateMonthHeader(res.monthTotal)).catch(() => {});
