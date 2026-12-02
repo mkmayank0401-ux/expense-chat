@@ -136,74 +136,79 @@
         if (!item || isNaN(amount) || !category) return alert("Please fill all fields.");
         btn.disabled = true;
         btn.textContent = "Updating...";
-const res = await callApi({ action: "edit_entry", id: entry.id, item, amount, category, updateMemory });
-bubble.remove();
-if (res.status === "updated") {
-if (res.categories) knownCategories = res.categories;
-updateMonthHeader(res.monthTotal);
-renderLoggedEntry(res.entry, "✏️ Updated");
-}
-};
-bubble.querySelector(".del-btn").onclick = async (e) => {
-if (!confirm("Delete this entry permanently?")) return;
-e.target.disabled = true;
-const res = await callApi({ action: "delete_entry", id: entry.id });
-bubble.remove();
-if (res.status === "deleted") {
-updateMonthHeader(res.monthTotal);
-addBubble("bot", 🗑️ Deleted <strong>${entry.item} (₹${entry.amount})</strong>.);
-}
-};
-}
-async function triggerCommand(cmd) {
-addBubble("user", cmd);
-const loading = addBubble("bot", "⏳ Fetching...");
-if (cmd === "/report") {
-const res = await callApi({ action: "get_report" });
-loading.remove();
-updateMonthHeader(res.monthTotal);
-const lines = Object.entries(res.breakdown).sort((a, b) => b[1] - a[1]).map(([cat, amt]) => • <b>${cat}:</b> ₹${amt.toLocaleString('en-IN')}).join("");
-addBubble("bot", <strong>📊 Monthly Expense Report</strong><br/><br/>${lines || "No expenses logged this month yet."}<br/><br/><strong>Month Total:</strong> ₹${res.monthTotal.toLocaleString('en-IN')}<br/><span style="color:#666;font-size:12px;">All-Time Total: ₹${res.grandTotal.toLocaleString('en-IN')}</span>);
-} else if (cmd === "/history") {
-const res = await callApi({ action: "get_history" });
-loading.remove();
-if (res.categories) knownCategories = res.categories;
-updateMonthHeader(res.monthTotal);
-if (!res.items.length) {
-addBubble("bot", "No recent entries found.");
-} else {
-addBubble("bot", Showing your last ${res.items.length} entries (tap <b>Edit</b> on any item):);
-res.items.reverse().forEach(item => renderLoggedEntry(item, "🧾"));
-}
-}
-}
-chatForm.onsubmit = async (e) => {
-e.preventDefault();
-const text = msgInput.value.trim();
-if (!text) return;
-msgInput.value = "";
-if (text.toLowerCase() === "/report" || text.toLowerCase() === "/history") return triggerCommand(text.toLowerCase());
-addBubble("user", text);
-const parsed = parseExpense(text);
-if (!parsed) return addBubble("bot", "⚠️ Couldn't read amount. Try typing like momos 50 or 50 momos.");
-sendBtn.disabled = true;
-const loading = addBubble("bot", "⏳ Checking...");
-try {
-const res = await callApi({ action: "process_entry", item: parsed.item, amount: parsed.amount });
-loading.remove();
-if (res.categories) knownCategories = res.categories;
-if (res.status === "logged") {
-updateMonthHeader(res.monthTotal);
-renderLoggedEntry(res.entry);
-} else if (res.status === "need_category") {
-openCategorySelector(res.item, res.amount, res.categories);
-}
-} catch (err) {
-loading.remove();
-addBubble("bot", "❌ Connection error. Check your internet or Apps Script URL.");
-} finally {
-sendBtn.disabled = false;
-}
-};
-addBubble("bot", "👋 Ready! Type an expense like momos 50, or tap Report / History above.");
-callApi({ action: "get_report" }).then(res => updateMonthHeader(res.monthTotal)).catch(() => {});
+                const res = await callApi({ action: "edit_entry", id: entry.id, item, amount, category, updateMemory });
+        bubble.remove();
+        if (res.status === "updated") {
+          if (res.categories) knownCategories = res.categories;
+          updateMonthHeader(res.monthTotal);
+          renderLoggedEntry(res.entry, "✏️ Updated");
+        }
+      };
+      bubble.querySelector(".del-btn").onclick = async (e) => {
+        if (!confirm("Delete this entry permanently?")) return;
+        e.target.disabled = true;
+        const res = await callApi({ action: "delete_entry", id: entry.id });
+        bubble.remove();
+        if (res.status === "deleted") {
+          updateMonthHeader(res.monthTotal);
+          addBubble("bot", `🗑️ Deleted <strong>${entry.item} (₹${entry.amount})</strong>.`);
+        }
+      };
+    }
+    async function triggerCommand(cmd) {
+      addBubble("user", cmd);
+      const loading = addBubble("bot", "⏳ Fetching...");
+      if (cmd === "/report") {
+        const res = await callApi({ action: "get_report" });
+        loading.remove();
+        updateMonthHeader(res.monthTotal);
+        const lines = Object.entries(res.breakdown).sort((a, b) => b[1] - a[1]).map(([cat, amt]) => `• <b>${cat}:</b> ₹${amt.toLocaleString('en-IN')}`).join("<br/>");
+        addBubble("bot", `<strong>📊 Monthly Expense Report</strong><br/><br/>${lines || "No expenses logged this month yet."}<br/><br/><strong>Month Total:</strong> ₹${res.monthTotal.toLocaleString('en-IN')}<br/><span style="color:#666;font-size:12px;">All-Time Total: ₹${res.grandTotal.toLocaleString('en-IN')}</span>`);
+      } else if (cmd === "/history") {
+        const res = await callApi({ action: "get_history" });
+        loading.remove();
+        if (res.categories) knownCategories = res.categories;
+        updateMonthHeader(res.monthTotal);
+        if (!res.items.length) {
+          addBubble("bot", "No recent entries found.");
+        } else {
+          addBubble("bot", `Showing your last ${res.items.length} entries (tap <b>Edit</b> on any item):`);
+          res.items.reverse().forEach(item => renderLoggedEntry(item, "🧾"));
+        }
+      }
+    }
+    chatForm.onsubmit = async (e) => {
+      e.preventDefault();
+      const text = msgInput.value.trim();
+      if (!text) return;
+      msgInput.value = "";
+      if (text.toLowerCase() === "/report" || text.toLowerCase() === "/history") return triggerCommand(text.toLowerCase());
+      addBubble("user", text);
+      const parsed = parseExpense(text);
+      if (!parsed) return addBubble("bot", "⚠️ Couldn't read amount. Try typing like <b>momos 50</b> or <b>50 momos</b>.");
+      sendBtn.disabled = true;
+      const loading = addBubble("bot", "⏳ Checking...");
+      try {
+        const res = await callApi({ action: "process_entry", item: parsed.item, amount: parsed.amount });
+        loading.remove();
+        if (res.categories) knownCategories = res.categories;
+        if (res.status === "logged") {
+          updateMonthHeader(res.monthTotal);
+          renderLoggedEntry(res.entry);
+        } else if (res.status === "need_category") {
+          openCategorySelector(res.item, res.amount, res.categories);
+        }
+      } catch (err) {
+        loading.remove();
+        addBubble("bot", "❌ Connection error. Check your internet or Apps Script URL.");
+      } finally {
+        sendBtn.disabled = false;
+      }
+    };
+    addBubble("bot", "👋 Ready! Type an expense like <b>momos 50</b>, or tap <b>Report</b> / <b>History</b> above.");
+    callApi({ action: "get_report" }).then(res => updateMonthHeader(res.monthTotal)).catch(() => {});
+    if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js'); }
+  </script>
+</body>
+</html>
+
